@@ -349,116 +349,106 @@ const Dust = (() => {
   return { start };
 })();
 
-/* ═══════════ Music — gentle generative piano (WebAudio, no assets, optional) ═══════════
-   ▸ برای استفاده از یک فایل موسیقی واقعی (مثلاً assets/music/music.mp3):
-     ۱. فایل را در assets/music/ بگذارید.
-     ۲. در init() خط زیر را جایگزین ensureCtx/patternTick کنید:
 
-        // --- نمونه: پخش فایل واقعی ---
-        // const audio = new Audio('assets/music/music.mp3');
-        // audio.loop = true; audio.volume = .55;
-        // const start = () => audio.play().then(() => { btn.classList.add('is-on'); on_ = true; });
-        // const stop  = () => { audio.pause(); btn.classList.remove('is-on'); on_ = false; };
-     ۳. در toggle() از همین start/stop استفاده کنید.
-        (فایل mp3 باید مجوز استفاده داشته باشد؛ قطعه‌ی پیش‌فرض این پروژه اورجینال است.)
-   ═══════════════════════════════════════════════════════════ */
+/* ═══════════ Music — real MP3 background music ═══════════ */
 const Music = (() => {
-  let ctx = null, master = null, timer = null, on_ = false, offering = false;
+  let audio = null;
+  let on_ = false;
+  let offering = false;
+
   const btn = $('#musicToggle');
 
-  // A calm, copyright-free pattern generated live (original composition in code,
-  // built from a quiet pentatonic-ish chord bed; no third-party audio file needed).
-  const CHORDS = [
-    [220.00, 261.63, 329.63],   // Am
-    [174.61, 220.00, 261.63],   // F
-    [196.00, 246.94, 293.66],   // G
-    [164.81, 196.00, 246.94],   // Em — kept minor/calm
-    [146.83, 174.61, 220.00],   // Dm
-  ];
-  let chordIdx = 0;
+  function initAudio() {
+    if (audio) return;
 
-  function ensureCtx(){
-    if (ctx) return;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    ctx = new AC();
-    master = ctx.createGain();
-    master.gain.value = 0;
-    const comp = ctx.createDynamicsCompressor();
-    master.connect(comp); comp.connect(ctx.destination);
+    audio = new Audio('assets/music/music.mp3');
+    audio.loop = true;
+    audio.volume = 0.35;
+    audio.preload = 'auto';
   }
 
-  function note(freq, when, dur, vol = .16, type = 'sine'){
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = type;
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(0, when);
-    g.gain.linearRampToValueAtTime(vol, when + .04);
-    g.gain.exponentialRampToValueAtTime(.0001, when + dur);
-    o.connect(g); g.connect(master);
-    o.start(when); o.stop(when + dur + .05);
+  async function start() {
+    initAudio();
+
+    try {
+      await audio.play();
+
+      on_ = true;
+      btn.classList.add('is-on');
+      btn.setAttribute('aria-pressed', 'true');
+
+    } catch (error) {
+      console.error('Music playback failed:', error);
+      on_ = false;
+      btn.classList.remove('is-on');
+      btn.setAttribute('aria-pressed', 'false');
+    }
   }
 
-  function patternTick(){
-    const now = ctx.currentTime + .06;
-    const ch = CHORDS[chordIdx % CHORDS.length];
-    chordIdx++;
-    // soft arpeggio of the chord + one high echo note
-    ch.forEach((f, i) => note(f, now + i * .55, 2.6, .10));
-    note(ch[2] * 2, now + 1.65, 3.2, .05, 'triangle');
-    if (Math.random() < .5) note(ch[0] * 2, now + 2.75, 2.4, .035, 'triangle');
-    // schedule next bar (~4.4s of calm)
-    timer = setTimeout(patternTick, 4400);
-  }
+  function stop() {
+    if (!audio) return;
 
-  function fade(to, cb){
-    master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
-    master.gain.linearRampToValueAtTime(to, ctx.currentTime + 1.6);
-    setTimeout(cb, 1700);
-  }
-
-  function start(){
-    ensureCtx();
-    if (ctx.state === 'suspended') ctx.resume();
-    on_ = true;
-    btn.classList.add('is-on');
-    btn.setAttribute('aria-pressed', 'true');
-    master.gain.linearRampToValueAtTime(.9, ctx.currentTime + 2.5);
-    patternTick();
-  }
-
-  function stop(){
+    audio.pause();
     on_ = false;
+
     btn.classList.remove('is-on');
     btn.setAttribute('aria-pressed', 'false');
-    fade(0, () => { clearTimeout(timer); timer = null; if (ctx) ctx.suspend(); });
   }
 
-  function toggle(){ on_ ? stop() : start(); }
+  function toggle() {
+    if (on_) {
+      stop();
+    } else {
+      start();
+    }
+  }
 
-  function init(){
+  function init() {
     if (!btn) return;
+
     btn.setAttribute('aria-pressed', 'false');
     on(btn, 'click', toggle);
 
-    // optional offer right after entering the story — never autoplays
+    // Optional music offer
     const offer = $('#musicOffer');
     const yes = $('#musicYes');
-    const no  = $('#musicNo');
+    const no = $('#musicNo');
+
     if (!offer || !yes || !no) return;
+
     offering = true;
+
     const ask = () => {
-      if (offer.hidden){ offer.hidden = false; }
+      if (offer.hidden) {
+        offer.hidden = false;
+      }
     };
-    const closeOffer = () => { offer.hidden = true; offering = false; };
-    document.addEventListener('story:open', () => setTimeout(ask, 2200));
-    on(yes, 'click', () => { start(); closeOffer(); });
-    on(no,  'click', closeOffer);
-    setTimeout(() => { if (offering) closeOffer(); }, 26000); // don't nag
+
+    const closeOffer = () => {
+      offer.hidden = true;
+      offering = false;
+    };
+
+    document.addEventListener(
+      'story:open',
+      () => setTimeout(ask, 2200)
+    );
+
+    on(yes, 'click', () => {
+      start();
+      closeOffer();
+    });
+
+    on(no, 'click', closeOffer);
+
+    setTimeout(() => {
+      if (offering) closeOffer();
+    }, 26000);
   }
+
   return { init, toggle };
 })();
+
 
 /* ═══════════ Progress bar + back-to-top ═══════════ */
 (() => {
